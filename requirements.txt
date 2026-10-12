@@ -1,6 +1,6 @@
 numpy
 pandas
-matplotlib.pyplot
+matplotlib
 rasterio
 torch
 Pillow
