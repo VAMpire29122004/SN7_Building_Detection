@@ -34,6 +34,7 @@ import pandas as pd
 import rasterio
 import torch
 import torch.nn as nn
+import matplotlib.pyplot as plt
 from PIL import Image, ImageDraw, ImageFont
 from scipy import ndimage as ndi
 
@@ -234,6 +235,38 @@ def get_pixel_area_m2(profile: dict):
     pixel_w = abs(transform.a)
     pixel_h = abs(transform.e)
     return pixel_w * pixel_h
+
+
+def extract_activations(model: SmallUNet, rgb_image: np.ndarray, device: str = "cpu") -> dict:
+    """Runs a forward pass on a 256x256 patch of the image to extract feature maps via hooks."""
+    activations = {}
+    
+    def get_activation(name):
+        def hook(module, input, output):
+            activations[name] = output.detach().cpu()
+        return hook
+
+    # Register hooks on the most interesting parts of the SmallUNet
+    handles = [
+        model.enc1.register_forward_hook(get_activation('1. Early Encoder (Finds Edges)')),
+        model.bottleneck.register_forward_hook(get_activation('2. Bottleneck (Abstract Context)')),
+        model.dec1.register_forward_hook(get_activation('3. Late Decoder (Precise Outlines)'))
+    ]
+
+    # Grab a single 256x256 tile to visualize (to keep memory usage low)
+    # rgb_image is (H,W,3) uint8 from the display array
+    tile_np = rgb_image[:256, :256, :].astype(np.float32) / 255.0
+    tile_t = torch.from_numpy(tile_np).permute(2, 0, 1).unsqueeze(0).to(device)
+
+    # Run the forward pass to trigger the hooks
+    with torch.no_grad():
+        _ = model(tile_t)
+
+    # Clean up hooks so they don't slow down normal inference later
+    for h in handles:
+        h.remove()
+
+    return activations
 
 
 # ---------------------------------------------------------------------------
@@ -626,6 +659,30 @@ def show_single_frame(frame: dict, min_area: int, gt_file):
         mime="image/tiff",
     )
 
+    st.divider()
+    if st.checkbox("🔍 X-Ray Vision: View Internal U-Net Activations"):
+        st.markdown("Visualizing what the neural network 'sees' as the image passes through its layers.")
+        
+        with st.spinner("Extracting feature maps..."):
+            activations = extract_activations(st.session_state.model, frame["rgb"], device=st.session_state.device)
+            
+            cols = st.columns(len(activations))
+            for col, (layer_name, act_tensor) in zip(cols, activations.items()):
+                with col:
+                    st.write(f"**{layer_name}**")
+                    # Average across all feature channels to create a single 2d heat map
+                    heat_map = torch.mean(act_tensor.squeeze(0), dim=0).numpy()
+                    
+                    # Normalize between 0 and 1 for display
+                    heat_map = (heat_map - heat_map.min()) / (heat_map.max() - heat_map.min() + 1e-8)
+                    
+                    # Apply a colormap (viridis) for presentation-friendly visuals
+                    colormap = plt.get_cmap('viridis')
+                    colored_map = (colormap(heat_map)[:, :, :3] * 255).astype(np.uint8)
+                    
+                    stretch(st.image, colored_map, clamp=True)
+                    st.caption(f"Shape: {act_tensor.shape[1]} channels, {act_tensor.shape[2]}x{act_tensor.shape[3]} pixels")
+
     if gt_file is not None:
         try:
             gt_bands, _ = read_tif_bands(gt_file.getvalue())
@@ -856,6 +913,8 @@ def main():
         try:
             with st.spinner("Loading model..."):
                 model = load_model(weights_file.getvalue(), base_ch=base_ch, device=device)
+                st.session_state.model = model
+                st.session_state.device = device
         except Exception as e:
             st.error(f"Failed to load model weights: {e}\n\nCheck that 'base channel width' matches training.")
             return
