@@ -1,0 +1,7 @@
+numpy
+pandas
+rasterio
+torch
+Pillow
+scipy
+streamlit
