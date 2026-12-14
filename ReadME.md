@@ -1,5 +1,7 @@
 # SpaceNet 7: Multi-Temporal Urban Development & Building Segmentation
 
+Live-App Link: https://sn7buildingdetection.streamlit.app/
+
 An end-to-end deep learning pipeline and interactive **Streamlit** geospatial application for automated building footprint segmentation and multi-temporal urban growth tracking. Built around a lightweight, custom PyTorch **U-Net** (`SmallUNet`), the system processes single GeoTIFF tiles as well as multi-year monthly satellite time series to quantify urbanization, detect new construction, and export georeferenced GIS outputs.
 
 ---
@@ -128,7 +130,7 @@ The Streamlit application (`app.py`) separates pure, unit-testable geospatial/Py
 
 ### 1. Installation
 ```bash
-git clone <your-repo-url>
+git clone https://github.com/VAMpire29122004/SN7_Building_Detection
 cd spacenet7-building-segmentation
 pip install -r requirements.txt
 ```
